@@ -4,8 +4,8 @@ A really simple quick CLI client for the gangway API. Needs some polish,
 should probably handle reading the response back and calling the status
 API.
 
-Set MY_APPICI_TOKEN to your cluster token, and then build and call the
-CLI.
+Set MY_APPCI_TOKEN to your core-ci token (see "How to Get the Token" below),
+and then build and call the CLI.
 
 Example:
 
@@ -14,7 +14,7 @@ Example:
 $ export MY_APPCI_TOKEN="sha256~secret"
 $ go build .
 $ ./gangway-cli \
-    --api-url="https://gangway-ci.apps.somecluster.org" \
+    --api-url="https://gangway-ci.apps.master.ci.devcluster.openshift.com" \
     --initial "registry.ci.openshift.org/ocp/release:4.14.0-0.nightly-2023-07-05-071214" \
     --latest "registry.ci.openshift.org/ocp/release:4.14.0-0.nightly-2023-07-05-071214" \
     --job-name periodic-ci-openshift-release-master-ci-4.14-e2e-aws-ovn
@@ -25,12 +25,50 @@ Use --jobs-file-path to capture JobRunIdentifier JSON which can be fed into othe
 
 ```
 $ ./gangway-cli \
-    --api-url="https://gangway-ci.apps.somecluster.org" \
+    --api-url="https://gangway-ci.apps.master.ci.devcluster.openshift.com" \
     --initial "registry.ci.openshift.org/ocp/release:4.14.0-0.nightly-2023-07-05-071214" \
     --latest "registry.ci.openshift.org/ocp/release:4.14.0-0.nightly-2023-07-05-071214" \
     --job-name periodic-ci-openshift-release-master-ci-4.15-upgrade-from-stable-4.14-e2e-aws-ovn-upgrade \
     --num-jobs 10 \
     --jobs-file-path="/path/to/results/for/gangway/"
+```
+
+## What the CLI sends
+
+The CLI issues a `POST` to `<api-url>/v1/executions/<job-name>`, authenticated
+with `Authorization: Bearer $MY_APPCI_TOKEN`, and a body of:
+
+```json
+{
+  "job_execution_type": "1",
+  "pod_spec_options": {
+    "envs": {
+      "RELEASE_IMAGE_INITIAL": "<value of --initial>",
+      "RELEASE_IMAGE_LATEST": "<value of --latest>"
+    }
+  }
+}
+```
+
+`job_execution_type` is always `"1"`, which triggers a periodic job. Extra
+`--env VAR=VALUE` pairs are added to `pod_spec_options.envs`; note that
+multistage job parameters must be prefixed with `MULTISTAGE_PARAM_OVERRIDE_`
+to take effect (see the REST guide linked below).
+
+> **Note on the request format:** passing the job name in the URL path is the
+> CLI-specific form of the create request. The
+> [REST guide](https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/)
+> documents the canonical form as `POST /v1/executions` with `job_name` in the
+> request body. The deployed core-ci service currently accepts both forms; the
+> response, the env override semantics, and the execution-status query below
+> are the same either way.
+
+To check the status of a triggered run, query the REST API with the
+execution ID it returned:
+
+```
+$ curl -X GET -H "Authorization: Bearer $MY_APPCI_TOKEN" \
+    https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/<execution-id>
 ```
 
 Example input to job-run-aggregator
@@ -47,19 +85,18 @@ Example input to job-run-aggregator
 
 ```
 
-More info: https://docs.ci.openshift.org/docs/how-tos/triggering-prowjobs-via-rest/
+More info: https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/
 
 ## FAQ
 
 ## How to Get the Token
 
-- Log in a registry, i.e: https://oauth-openshift.apps.ci.l2s4.p1.openshiftapps.com/oauth/token/display
-- Click your username in the top-right corner of the window
-- Click "Copy login command"
-- Click "Display token"
-- Copy the value under "Your API token is"
+Each SSO user gets a personal token from the core-ci cluster:
 
-For further information, see: https://docs.ci.openshift.org/docs/how-tos/use-registries-in-build-farm/#summary-of-available-registries
+- Log in to the core-ci console at https://console.core.ci.openshift.org/, or
+- with the core-ci cluster context selected, run `oc whoami -t`
+
+For further information, see: https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/
 
 ## What images to use?
 
